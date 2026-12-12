@@ -1,7 +1,5 @@
 use super::date;
 use super::types::Zone;
-use chrono::{FixedOffset, TimeZone};
-use chrono_tz::Tz;
 use std::io::{stdout, BufWriter, Write};
 
 pub fn to_string_rows_from_epochs(epoch_infos: &Vec<date::EpochInfo>, timezones: &Vec<Zone>) -> (Vec<String>, Vec<Vec<String>>) {
@@ -29,7 +27,10 @@ pub fn to_string_rows_from_epochs(epoch_infos: &Vec<date::EpochInfo>, timezones:
     (headers, rows)
 }
 
-pub fn to_string_rows_from_dates(date_infos: &Vec<date::DateInfo>, timezones: &Vec<Zone>) -> (Vec<String>, Vec<Vec<String>>) {
+pub fn to_string_rows_from_dates(
+    date_infos: &Vec<date::DateInfo>,
+    timezones: &Vec<Zone>,
+) -> Result<(Vec<String>, Vec<Vec<String>>), String> {
     let mut headers: Vec<String> = vec!["Date".to_string()];
     for t in timezones {
         match t {
@@ -41,24 +42,18 @@ pub fn to_string_rows_from_dates(date_infos: &Vec<date::DateInfo>, timezones: &V
 
     for date in date_infos {
         let mut row: Vec<String> = vec![date::to_datestr_from_ndt(date.date_time)];
-        for t in timezones {
-            match t {
-                Zone::Offset(offset_sec) => {
-                    let offset = FixedOffset::east_opt(*offset_sec).expect("offset out of range");
-                    let dt = offset.from_local_datetime(&date.date_time).unwrap();
-                    row.push(dt.timestamp().to_string());
-                }
-                Zone::Tzname(tzname) => {
-                    let tz: Tz = tzname.parse().unwrap();
-                    let dt = tz.from_local_datetime(&date.date_time).unwrap();
-                    row.push(dt.timestamp().to_string());
-                }
-            }
+        for (t, header) in timezones.iter().zip(headers.iter().skip(1)) {
+            let epoch = match t {
+                Zone::Offset(offset_sec) => date::to_epoch(date.date_time, *offset_sec),
+                Zone::Tzname(tzname) => date::to_epoch_with_tz(date.date_time, tzname),
+            };
+            let epoch = epoch.map_err(|_| format!("date is out of range in {}: {}", header, row[0]))?;
+            row.push(epoch.to_string());
         }
         rows.push(row);
     }
 
-    (headers, rows)
+    Ok((headers, rows))
 }
 
 #[allow(unused_must_use)]
@@ -74,7 +69,7 @@ pub fn print_markdown_table(header: &[String], data: &[Vec<String>]) {
     }
     writeln!(buf, "|");
     writeln!(buf, "{}", generate_header_line(&max_lengths));
-    for (_, row) in data.iter().enumerate() {
+    for row in data.iter() {
         for (i, cell) in row.iter().enumerate() {
             let width = max_lengths[i];
             write!(buf, "| {:>width$} ", cell);
@@ -88,7 +83,7 @@ pub fn print_as_plaintext(data: &[Vec<String>], delimiter: &str) {
     let out = stdout();
     let mut buf = BufWriter::new(out.lock());
 
-    for (_, row) in data.iter().enumerate() {
+    for row in data.iter() {
         for (i, cell) in row.iter().enumerate() {
             if i > 0 {
                 write!(buf, "{}", delimiter);

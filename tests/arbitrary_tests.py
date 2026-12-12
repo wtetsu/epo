@@ -11,7 +11,7 @@ from typing import Callable, Any
 
 def main(epo_path: str, repeat: int, timezone_exclusions: set[str]):
     # Use only the pinned tzdata package (requirements.txt), not the OS time zone database,
-    # so that the expected values come from the same IANA release that chrono-tz bundles
+    # so that the expected values come from the same IANA release that jiff-tzdb bundles
     reset_tzpath([])
 
     ok_num = 0

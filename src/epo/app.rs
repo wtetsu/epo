@@ -1,7 +1,7 @@
 use super::types::{PrintMode, Settings};
 use super::{date, help, print};
 
-pub fn run(settings: &Settings) {
+pub fn run(settings: &Settings) -> Result<(), String> {
     if settings.help || settings.version {
         if settings.version {
             println!("{}", help::version());
@@ -9,21 +9,27 @@ pub fn run(settings: &Settings) {
         if settings.help {
             println!("{}", help::usage(date::current_epoch()));
         }
-        return;
+        return Ok(());
     }
 
-    if !settings.epochs.is_empty() {
-        let (header, data) = print::to_string_rows_from_epochs(&settings.epochs, &settings.timezones);
-        print(&header, &data, &settings.print_mode);
-    }
+    // Build both tables before printing anything, so that an error leaves no partial output
+    let epoch_table = (!settings.epochs.is_empty()).then(|| print::to_string_rows_from_epochs(&settings.epochs, &settings.timezones));
+    let date_table = if settings.dates.is_empty() {
+        None
+    } else {
+        Some(print::to_string_rows_from_dates(&settings.dates, &settings.timezones)?)
+    };
 
-    if !settings.dates.is_empty() {
-        if !settings.epochs.is_empty() {
+    if let Some((header, data)) = &epoch_table {
+        print(header, data, &settings.print_mode);
+    }
+    if let Some((header, data)) = &date_table {
+        if epoch_table.is_some() {
             println!();
         }
-        let (header, data) = print::to_string_rows_from_dates(&settings.dates, &settings.timezones);
-        print(&header, &data, &settings.print_mode);
+        print(header, data, &settings.print_mode);
     }
+    Ok(())
 }
 
 pub fn print(header: &[String], data: &[Vec<String>], mode: &PrintMode) {
@@ -50,7 +56,7 @@ mod tests {
             help: false,
             version: false,
         };
-        run(&settings);
+        run(&settings).unwrap();
     }
 
     #[test]
@@ -65,12 +71,10 @@ mod tests {
                 date::EpochInfo {
                     epoch_sec: 0,
                     offset_sec: 0,
-                    datestr: "".to_string(),
                 },
                 date::EpochInfo {
                     epoch_sec: 1651306548,
                     offset_sec: 0,
-                    datestr: "".to_string(),
                 },
             ],
             dates: vec![],
@@ -79,7 +83,7 @@ mod tests {
             help: false,
             version: false,
         };
-        run(&settings);
+        run(&settings).unwrap();
     }
 
     #[test]
@@ -95,12 +99,10 @@ mod tests {
                 date::EpochInfo {
                     epoch_sec: 0,
                     offset_sec: 0,
-                    datestr: "".to_string(),
                 },
                 date::EpochInfo {
                     epoch_sec: 1651306548,
                     offset_sec: 0,
-                    datestr: "".to_string(),
                 },
             ],
             dates: vec![],
@@ -109,7 +111,7 @@ mod tests {
             help: false,
             version: false,
         };
-        run(&settings);
+        run(&settings).unwrap();
     }
 
     #[test]
@@ -123,6 +125,6 @@ mod tests {
             help: true,
             version: false,
         };
-        run(&settings);
+        run(&settings).unwrap();
     }
 }

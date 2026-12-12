@@ -1,14 +1,14 @@
-use chrono_tz::TZ_VARIANTS;
+use jiff::tz;
 use once_cell::sync::Lazy;
 
 struct Name {
-    full_name: &'static str,
+    full_name: String,
     location_lower: String,
     full_name_lower: String,
 }
 
-// All IANA time zone names known to chrono-tz
-static NAMES: Lazy<Vec<Name>> = Lazy::new(|| TZ_VARIANTS.iter().map(|tz| new_name(tz.name())).collect());
+// All IANA time zone names in the bundled time zone database
+static NAMES: Lazy<Vec<Name>> = Lazy::new(|| tz::db().available().map(|name| new_name(name.as_str())).collect());
 
 pub fn search(search_name: &str) -> Vec<String> {
     let lower_search_name = search_name.to_ascii_lowercase();
@@ -54,14 +54,14 @@ fn search_by(lower_search_name: &str, key: impl Fn(&Name) -> &str) -> SearchResu
             continue;
         }
         if name.full_name_lower == lower_search_name {
-            return SearchResult::ExactMatch(name.full_name.to_string());
+            return SearchResult::ExactMatch(name.full_name.clone());
         }
-        found.push(name.full_name.to_string());
+        found.push(name.full_name.clone());
     }
     SearchResult::PartialMatch(found)
 }
 
-fn new_name(full_name: &'static str) -> Name {
+fn new_name(full_name: &str) -> Name {
     let full_name_lower = full_name.to_lowercase();
     let location_lower = match full_name_lower.rfind('/') {
         Some(idx) => full_name_lower[(idx + 1)..].to_string(),
@@ -69,7 +69,7 @@ fn new_name(full_name: &'static str) -> Name {
     };
 
     Name {
-        full_name,
+        full_name: full_name.to_string(),
         location_lower,
         full_name_lower,
     }

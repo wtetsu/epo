@@ -1,2 +1,2 @@
-# Keep in sync with the IANA release bundled in chrono-tz (0.10.4: 2025b)
-tzdata==2025.2
+# Keep in sync with the IANA release bundled in jiff-tzdb (1.0.0: 2026f)
+tzdata==2026.6
