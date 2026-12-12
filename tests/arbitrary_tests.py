@@ -5,11 +5,15 @@ import random
 import argparse
 import subprocess
 from datetime import datetime
-from zoneinfo import available_timezones, ZoneInfo
+from zoneinfo import available_timezones, reset_tzpath, ZoneInfo
 from typing import Callable, Any
 
 
 def main(epo_path: str, repeat: int, timezone_exclusions: set[str]):
+    # Use only the pinned tzdata package (requirements.txt), not the OS time zone database,
+    # so that the expected values come from the same IANA release that chrono-tz bundles
+    reset_tzpath([])
+
     ok_num = 0
     max_epoch = int(datetime.now().timestamp())
 

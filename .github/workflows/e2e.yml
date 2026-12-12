@@ -18,8 +18,4 @@ jobs:
           command: build
           args: --release
       - name: End to end test
-        uses: nick-fields/retry@v2
-        with:
-          timeout_minutes: 10
-          max_attempts: 10
-          command: sh tests/run_all.sh
+        run: sh tests/run_all.sh
