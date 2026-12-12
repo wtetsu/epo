@@ -30,7 +30,9 @@ jobs:
           key: ${{ runner.os }}-${{ github.workflow }}-rust-${{ steps.rust.outputs.version }}-cargo-${{ hashFiles('Cargo.lock') }}
           restore-keys: |
             ${{ runner.os }}-${{ github.workflow }}-rust-${{ steps.rust.outputs.version }}-cargo-
+      - name: cargo fmt
+        run: cargo fmt --check
       - name: cargo clippy
-        run: cargo clippy -- -A clippy::needless_return
+        run: cargo clippy --all-targets -- -A clippy::needless_return -D warnings
       - name: cargo test
         run: cargo test --release --all-features
