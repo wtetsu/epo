@@ -30,6 +30,11 @@ jobs:
             use_cross: false
             artifact_name: epo
             asset_name: epo_macos_amd_${GITHUB_REF##*/}
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            use_cross: false
+            artifact_name: epo
+            asset_name: epo_macos_arm_${GITHUB_REF##*/}
 
     runs-on: ${{ matrix.os }}
 

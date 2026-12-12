@@ -33,8 +33,14 @@ $ epo 1647165000 -0500 +0900
 ## Brew (for macOS)
 
 ```
-brew tap wtetsu/epo
+brew tap wtetsu/epo https://github.com/wtetsu/epo
 brew install epo
+```
+
+If you tapped the former `wtetsu/homebrew-epo` repository, point the tap to this repository:
+
+```
+brew tap --custom-remote wtetsu/epo https://github.com/wtetsu/epo
 ```
 
 ## Download binary
