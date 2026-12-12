@@ -1,1 +1,2 @@
-tzdata >= 2023.3
+# Keep in sync with the IANA release bundled in jiff-tzdb (1.0.0: 2026f)
+tzdata==2026.6

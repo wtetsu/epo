@@ -1,15 +1,15 @@
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 pub fn version() -> String {
-  format!("epo {}", VERSION)
+    format!("epo {}", VERSION)
 }
 
 pub fn usage(epoch: i64) -> String {
-  let version = version();
-  let epoch1 = epoch + 86400;
-  let epoch2 = epoch + 86400 * 2;
-  format!(
-    "{version}
+    let version = version();
+    let epoch1 = epoch + 86400;
+    let epoch2 = epoch + 86400 * 2;
+    format!(
+        "{version}
 Usage: epo [options...]
   -p Print as plain text.
   -h Display help.
@@ -35,5 +35,5 @@ Examples:
   epo 2022-06-15T12:30:45 los_angeles new_york
   epo 2022-04-01 2022-05-01T12:30 2022-06-15T12:30:45 tokyo hawaii gmt
   "
-  )
+    )
 }

@@ -1,6 +1,5 @@
 use super::types::{PrintMode, Settings, TimeMode, Zone};
 use super::{date, script, tz};
-use chrono_tz::Tz;
 use std::collections::HashSet;
 
 enum ParseArgResult {
@@ -37,14 +36,14 @@ pub fn get_parse_settings() -> date::ParseSettings {
         "%Y/%m/%d %H:%M:%S".to_string(),
     ];
     let date_formats_23: Vec<String> = vec![
-        "%Y-%m-%dT%H:%M:%S.%3f".to_string(),
-        "%Y/%m/%dT%H:%M:%S.%3f".to_string(),
-        "%Y-%m-%d %H:%M:%S.%3f".to_string(),
-        "%Y/%m/%d %H:%M:%S.%3f".to_string(),
-        "%Y-%m-%dT%H:%M:%S,%3f".to_string(),
-        "%Y/%m/%dT%H:%M:%S,%3f".to_string(),
-        "%Y-%m-%d %H:%M:%S,%3f".to_string(),
-        "%Y/%m/%d %H:%M:%S,%3f".to_string(),
+        "%Y-%m-%dT%H:%M:%S.%f".to_string(),
+        "%Y/%m/%dT%H:%M:%S.%f".to_string(),
+        "%Y-%m-%d %H:%M:%S.%f".to_string(),
+        "%Y/%m/%d %H:%M:%S.%f".to_string(),
+        "%Y-%m-%dT%H:%M:%S,%f".to_string(),
+        "%Y/%m/%dT%H:%M:%S,%f".to_string(),
+        "%Y-%m-%d %H:%M:%S,%f".to_string(),
+        "%Y/%m/%d %H:%M:%S,%f".to_string(),
     ];
 
     date::ParseSettings {
@@ -77,7 +76,7 @@ pub fn parse_arguments(args: &[String], parse_settings: &date::ParseSettings) ->
                 epochs.push(epoch_info);
             }
             ParseArgResult::Tzname(tzname) => all_timezones.push(Zone::Tzname(tzname)),
-            ParseArgResult::Epochs(epoch) => epochs.extend(make_epoch_infos(epoch, arg)),
+            ParseArgResult::Epochs(epoch) => epochs.extend(make_epoch_infos(epoch)),
             ParseArgResult::DateInfo(date_info) => dates.push(date_info),
             ParseArgResult::TimeMode(new_time_mode) => time_mode = new_time_mode,
             ParseArgResult::PrintMode(new_print_mode) => print_mode = new_print_mode,
@@ -111,15 +110,11 @@ pub fn parse_arguments(args: &[String], parse_settings: &date::ParseSettings) ->
     })
 }
 
-fn make_epoch_infos(epochs: Vec<i64>, datestr: &str) -> Vec<date::EpochInfo> {
+fn make_epoch_infos(epochs: Vec<i64>) -> Vec<date::EpochInfo> {
     let mut result: Vec<date::EpochInfo> = Vec::new();
     let offset_sec = date::get_utc_offset_sec();
     for epoch_sec in epochs {
-        result.push(date::EpochInfo {
-            epoch_sec,
-            offset_sec,
-            datestr: datestr.to_string(),
-        });
+        result.push(date::EpochInfo { epoch_sec, offset_sec });
     }
     result
 }
@@ -140,8 +135,10 @@ fn parse_arg_value(arg: &str, parse_settings: &date::ParseSettings) -> ParseArgR
     }
 
     // Date with offset
-    if let Ok(dt) = date::parse_datestr_with_offset(arg, parse_settings) {
-        return ParseArgResult::EpochInfo(dt);
+    match date::parse_datestr_with_offset(arg, parse_settings) {
+        Ok(dt) => return ParseArgResult::EpochInfo(dt),
+        Err(date::DateParseError::OutOfRange(error)) => return ParseArgResult::Error(error),
+        Err(date::DateParseError::NoMatch) => {}
     }
 
     // Date without offset
@@ -150,7 +147,7 @@ fn parse_arg_value(arg: &str, parse_settings: &date::ParseSettings) -> ParseArgR
     }
 
     // Time zone name (exact match)
-    if arg.parse::<Tz>().is_ok() {
+    if date::is_timezone_name(arg) {
         return ParseArgResult::Tzname(arg.to_string());
     }
 

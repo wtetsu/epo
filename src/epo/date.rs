@@ -1,16 +1,16 @@
-use chrono::{DateTime, FixedOffset, Local, NaiveDate, NaiveDateTime, TimeZone, Utc};
-use chrono_tz::Tz;
+use jiff::civil::{Date, DateTime};
+use jiff::fmt::{rfc2822, strtime};
+use jiff::tz::{self, Offset, TimeZone};
+use jiff::{Timestamp, ZonedDateTime};
 use once_cell::sync::Lazy;
 
 pub struct EpochInfo {
     pub epoch_sec: i64,
     pub offset_sec: i32,
-    pub datestr: String,
 }
 
 pub struct DateInfo {
-    pub date_time: NaiveDateTime,
-    pub datestr: String,
+    pub date_time: DateTime,
 }
 
 pub struct ParseSettings {
@@ -23,32 +23,78 @@ pub struct ParseSettings {
 const DEFAULT_DATE_FORMAT: &str = "%Y-%m-%dT%H:%M:%S";
 const DEFAULT_DATE_FORMAT_WITH_TZ: &str = "%Y-%m-%dT%H:%M:%S%z";
 
-pub fn to_datestr_from_ndt(dt: NaiveDateTime) -> String {
-    dt.format(DEFAULT_DATE_FORMAT).to_string()
+// The range of epoch seconds that can be shown in any time zone (years -9999 to 9999)
+// (= jiff::Timestamp::MIN / MAX; checked by test_epoch_range)
+pub const MIN_EPOCH: i64 = -377705023201;
+pub const MAX_EPOCH: i64 = 253402207200;
+
+pub fn to_datestr_from_ndt(dt: DateTime) -> String {
+    dt.strftime(DEFAULT_DATE_FORMAT).to_string()
 }
 
 pub fn to_datestr(epoch_sec: i64, offset_sec: i32) -> String {
-    let dt = Utc.timestamp(epoch_sec, 0).with_timezone(&FixedOffset::east(offset_sec));
-
-    dt.format(DEFAULT_DATE_FORMAT_WITH_TZ).to_string()
+    to_datestr_in(epoch_sec, fixed_time_zone(offset_sec))
 }
 
 pub fn to_datestr_with_tz(epoch_sec: i64, timezone: &str) -> String {
-    let tz: Tz = timezone.parse().unwrap();
-    let dt = tz.timestamp(epoch_sec, 0);
-    dt.format(DEFAULT_DATE_FORMAT_WITH_TZ).to_string()
+    to_datestr_in(epoch_sec, named_time_zone(timezone))
 }
 
-pub fn parse_datestr_with_offset(datestr: &str, parse_settings: &ParseSettings) -> Result<EpochInfo, String> {
-    if datestr.ends_with('Z') {
-        if let Ok(epoch_info) = parse_naive_datestr(&datestr[0..datestr.len() - 1], parse_settings) {
+fn to_datestr_in(epoch_sec: i64, tz: TimeZone) -> String {
+    let ts = Timestamp::from_second(epoch_sec).expect("epoch out of range");
+    ts.to_zoned_datetime(tz).strftime(DEFAULT_DATE_FORMAT_WITH_TZ).to_string()
+}
+
+pub fn to_epoch(date_time: DateTime, offset_sec: i32) -> Result<i64, String> {
+    to_epoch_in(date_time, fixed_time_zone(offset_sec))
+}
+
+pub fn to_epoch_with_tz(date_time: DateTime, timezone: &str) -> Result<i64, String> {
+    to_epoch_in(date_time, named_time_zone(timezone))
+}
+
+// A local time skipped by a DST transition is moved forward, and a repeated one resolves to the earlier instant
+// (the "compatible" disambiguation of RFC 5545 and Temporal)
+fn to_epoch_in(date_time: DateTime, tz: TimeZone) -> Result<i64, String> {
+    tz.to_ambiguous_zoned_datetime(date_time)
+        .compatible()
+        .map(|zdt| zdt.timestamp().as_second())
+        .map_err(|e| e.to_string())
+}
+
+fn fixed_time_zone(offset_sec: i32) -> TimeZone {
+    TimeZone::fixed(Offset::from_seconds(offset_sec).expect("offset out of range"))
+}
+
+fn named_time_zone(timezone: &str) -> TimeZone {
+    tz::db().get(timezone).expect("unknown time zone")
+}
+
+// True if `name` is exactly (case-sensitively) an IANA time zone name
+pub fn is_timezone_name(name: &str) -> bool {
+    tz::db().get(name).is_ok_and(|tz| tz.iana_name() == Some(name))
+}
+
+#[derive(Debug, PartialEq)]
+pub enum DateParseError {
+    // Not in any of the supported formats
+    NoMatch,
+    // In a supported format, but outside the range of epoch seconds that can be handled
+    OutOfRange(String),
+}
+
+pub fn parse_datestr_with_offset(datestr: &str, parse_settings: &ParseSettings) -> Result<EpochInfo, DateParseError> {
+    let out_of_range = || DateParseError::OutOfRange(format!("date is out of range: {}", datestr));
+
+    if let Some(naive) = datestr.strip_suffix('Z') {
+        if let Ok(date_info) = parse_naive_datestr(naive, parse_settings) {
+            let zdt = date_info.date_time.to_zoned_datetime(TimeZone::UTC).map_err(|_| out_of_range())?;
             return Ok(EpochInfo {
-                epoch_sec: epoch_info.date_time.timestamp(),
+                epoch_sec: zdt.timestamp().as_second(),
                 offset_sec: 0,
-                datestr: epoch_info.datestr,
             });
         }
-        return Err("Parse error".to_string());
+        return Err(DateParseError::NoMatch);
     }
 
     let formats = match datestr.len() {
@@ -56,28 +102,38 @@ pub fn parse_datestr_with_offset(datestr: &str, parse_settings: &ParseSettings) 
         21 | 22 => &parse_settings.date_formats_16,
         24 | 25 => &parse_settings.date_formats_19,
         28 | 29 => &parse_settings.date_formats_23,
-        _ => return Err("Parse error".to_string()),
+        _ => return Err(DateParseError::NoMatch),
     };
 
     for format in formats {
-        if let Ok(dt) = DateTime::parse_from_str(datestr, &format!("{}%z", format)) {
+        // %z: +hhmm, %:z: +hh:mm
+        for offset_format in ["%z", "%:z"] {
+            let Ok(tm) = strtime::parse(format!("{}{}", format, offset_format), datestr) else {
+                continue;
+            };
+            let Some(offset) = tm.offset() else {
+                continue;
+            };
+            // A nonexistent date such as 2022-02-30 is not a match; only a valid date beyond the range is out of range
+            let Ok(dt) = tm.to_datetime() else {
+                continue;
+            };
+            let zdt = dt.to_zoned_datetime(TimeZone::fixed(offset)).map_err(|_| out_of_range())?;
             return Ok(EpochInfo {
-                epoch_sec: dt.timestamp(),
-                offset_sec: dt.offset().local_minus_utc(),
-                datestr: datestr.to_string(),
+                epoch_sec: zdt.timestamp().as_second(),
+                offset_sec: offset.seconds(),
             });
         }
     }
 
-    if let Ok(dt) = DateTime::parse_from_rfc2822(datestr) {
+    if let Ok(zdt) = rfc2822::parse(datestr) {
         return Ok(EpochInfo {
-            epoch_sec: dt.timestamp(),
+            epoch_sec: zdt.timestamp().as_second(),
             offset_sec: 0,
-            datestr: datestr.to_string(),
         });
     }
 
-    Err("Parse error".to_string())
+    Err(DateParseError::NoMatch)
 }
 
 pub fn parse_naive_datestr(datestr: &str, parse_settings: &ParseSettings) -> Result<DateInfo, String> {
@@ -99,50 +155,39 @@ pub fn parse_naive_datestr(datestr: &str, parse_settings: &ParseSettings) -> Res
 
 fn parse_datestr(datestr: &str, format: &str) -> Result<DateInfo, String> {
     if datestr.len() <= 10 {
-        if let Ok(date) = NaiveDate::parse_from_str(datestr, format) {
-            let date_time = date.and_hms(0, 0, 0);
-            return Ok(DateInfo {
-                date_time,
-                datestr: datestr.to_string(),
-            });
+        if let Ok(date) = Date::strptime(format, datestr) {
+            let date_time = date.to_datetime(jiff::civil::Time::midnight());
+            return Ok(DateInfo { date_time });
         }
     }
 
     if datestr.len() >= 16 {
-        if let Ok(date_time) = NaiveDateTime::parse_from_str(datestr, format) {
-            return Ok(DateInfo {
-                date_time,
-                datestr: datestr.to_string(),
-            });
+        if let Ok(date_time) = DateTime::strptime(format, datestr) {
+            return Ok(DateInfo { date_time });
         }
     }
 
     Err("Parse error".to_string())
 }
 
-static START_DATE_TIME: Lazy<DateTime<Local>> = Lazy::new(Local::now);
+static START_DATE_TIME: Lazy<ZonedDateTime> = Lazy::new(ZonedDateTime::now);
 
 pub fn current_epoch() -> i64 {
-    (&START_DATE_TIME).timestamp()
+    START_DATE_TIME.timestamp().as_second()
 }
 
 pub fn current_date_info() -> EpochInfo {
-    to_date_value((&START_DATE_TIME).with_timezone(&Local))
+    to_date_value(&START_DATE_TIME)
 }
 
 pub fn get_utc_offset_sec() -> i32 {
-    (&START_DATE_TIME).date().offset().local_minus_utc()
+    START_DATE_TIME.offset().seconds()
 }
 
-fn to_date_value(time: DateTime<Local>) -> EpochInfo {
-    let epoch_sec = time.timestamp();
-    let offset_sec = time.date().offset().local_minus_utc();
-    let datestr = to_datestr(epoch_sec, offset_sec / 3600);
-
+fn to_date_value(time: &ZonedDateTime) -> EpochInfo {
     EpochInfo {
-        epoch_sec,
-        offset_sec,
-        datestr,
+        epoch_sec: time.timestamp().as_second(),
+        offset_sec: time.offset().seconds(),
     }
 }
 
@@ -222,6 +267,21 @@ mod tests {
     }
 
     #[test]
+    fn test_parse_date_with_offset_errors() {
+        let s = get_parse_settings();
+        for d in ["2022-02-30T00:00:00+0900", "2022-04-31T00:00+09:00", "2022-02-29T00:00:00Z"] {
+            assert_eq!(Err(DateParseError::NoMatch), parse_datestr_with_offset(d, &s).map(|_| ()), "{}", d);
+        }
+        for d in ["9999-12-31T00:00:00+0000", "9999-12-31T00:00:00Z"] {
+            assert!(
+                matches!(parse_datestr_with_offset(d, &s), Err(DateParseError::OutOfRange(_))),
+                "{}",
+                d
+            );
+        }
+    }
+
+    #[test]
     fn test_parse_date_with_offset_str2() {
         let s = get_parse_settings();
 
@@ -279,8 +339,25 @@ mod tests {
     }
     #[test]
     fn test_to_date_value() {
-        let dt: Result<DateTime<Local>, _> = Local.datetime_from_str("2023/12/07 22:45:56", "%Y/%m/%d %H:%M:%S");
-        assert!(to_date_value(dt.unwrap()).datestr.ends_with("+0000"));
+        let zdt: ZonedDateTime = "2023-12-07T22:45:56+09:00[Asia/Tokyo]".parse().unwrap();
+        let info = to_date_value(&zdt);
+        assert_eq!(1701956756, info.epoch_sec);
+        assert_eq!(32400, info.offset_sec);
+    }
+
+    #[test]
+    fn test_epoch_range() {
+        assert_eq!(Timestamp::MIN.as_second(), MIN_EPOCH);
+        assert_eq!(Timestamp::MAX.as_second(), MAX_EPOCH);
+    }
+
+    #[test]
+    fn test_dst_transition() {
+        let la = "America/Los_Angeles";
+        // Skipped by DST start: moved forward to 03:30 PDT
+        assert_eq!(Ok(1647167400), to_epoch_with_tz("2022-03-13T02:30:00".parse().unwrap(), la));
+        // Repeated at DST end: the earlier instant (01:30 PDT)
+        assert_eq!(Ok(1667723400), to_epoch_with_tz("2022-11-06T01:30:00".parse().unwrap(), la));
     }
 
     fn assert_date(epoch_sec: i64, offset: i32, date_value: EpochInfo) {

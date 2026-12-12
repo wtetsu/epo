@@ -1,0 +1,13 @@
+# cargo-deny configuration: https://embarkstudios.github.io/cargo-deny/
+# CI runs `cargo deny check advisories` (see .github/workflows/audit.yml)
+
+[advisories]
+# Known advisories. Remove each entry once the underlying dependency is upgraded or replaced.
+ignore = [
+    # boa_engine 0.16 (fixed in >= 0.19). epo only evaluates JavaScript typed by the user on its own command line
+    { id = "RUSTSEC-2024-0444", reason = "boa_engine 0.16: remove when boa_engine is upgraded" },
+    # fast-float, pulled in by boa_engine 0.16
+    { id = "RUSTSEC-2025-0003", reason = "fast-float via boa_engine 0.16: remove when boa_engine is upgraded" },
+    # chrono is unmaintained. epo itself uses jiff; chrono remains only as a dependency of boa_engine 0.16
+    { id = "RUSTSEC-2026-0543", reason = "chrono via boa_engine 0.16: remove when boa_engine is upgraded" },
+]
