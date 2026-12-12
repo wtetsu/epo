@@ -106,6 +106,55 @@ fn date_with_offset_adds_its_offset_column() {
 }
 
 #[test]
+fn rfc2822_date_keeps_its_offset() {
+    assert_stdout(
+        &["-p", "Wed, 15 Jun 2022 12:30:45 +0900", "utc"],
+        "1655263845 2022-06-15T12:30:45+0900 2022-06-15T03:30:45+0000\n",
+    );
+}
+
+#[test]
+fn invalid_offsets_are_not_offsets() {
+    // Not taken as UTC offsets; they fall through to JavaScript, which rejects them
+    for arg in ["+あa", "--100"] {
+        let out = epo(&["0", arg]);
+        assert_eq!(1, out.code, "{}: {}", arg, out.stderr);
+        assert!(out.stderr.contains("Invalid JavaScript code"), "{}: {}", arg, out.stderr);
+    }
+}
+
+#[test]
+fn invalid_hhmm_offset_is_an_error() {
+    let out = epo(&["0", "+0099"]);
+    assert_eq!(1, out.code);
+    assert_eq!("Invalid UTC offset: +0099\n", out.stderr);
+    // A negative epoch is still an epoch
+    assert_stdout(&["-p", "-8640", "utc"], "-8640 1969-12-31T21:36:00+0000\n");
+}
+
+#[test]
+fn nan_is_an_error() {
+    let out = epo(&["NaN", "utc"]);
+    assert_eq!(1, out.code);
+    assert!(out.stderr.contains("epoch value is NaN"), "{}", out.stderr);
+}
+
+// jiff reads TZ for the local time zone on Unix (Windows uses the system setting)
+#[cfg(unix)]
+#[test]
+fn local_timezone_applies_dst_per_epoch() {
+    let out = Command::new(env!("CARGO_BIN_EXE_epo"))
+        .args(["-p", "1640995200", "1656633600"])
+        .env("TZ", "America/Los_Angeles")
+        .output()
+        .unwrap();
+    assert_eq!(
+        "1640995200 2021-12-31T16:00:00-0800\n1656633600 2022-06-30T17:00:00-0700\n",
+        String::from_utf8(out.stdout).unwrap()
+    );
+}
+
+#[test]
 fn javascript() {
     assert_stdout(
         &["-p", "range(3).map(a=>a*86400)", "utc"],

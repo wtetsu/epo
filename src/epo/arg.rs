@@ -91,7 +91,7 @@ pub fn parse_arguments(args: &[String], parse_settings: &date::ParseSettings) ->
     }
 
     if all_timezones.is_empty() {
-        all_timezones.push(Zone::Offset(date::current_date_info().offset_sec));
+        all_timezones.push(local_zone());
     }
     let timezones = unique(all_timezones);
 
@@ -123,6 +123,10 @@ fn parse_arg_value(arg: &str, parse_settings: &date::ParseSettings) -> ParseArgR
     if arg.len() >= 2 && (arg.starts_with('+') || arg.starts_with('-')) {
         if let Ok(offset_sec) = date::parse_offset_str(arg) {
             return ParseArgResult::UtcOffset(offset_sec);
+        }
+        // "+hhmm" can only be meant as an offset ("-" is left alone: "-8640" is a negative epoch)
+        if arg.len() == 5 && arg.starts_with('+') && arg[1..].bytes().all(|b| b.is_ascii_digit()) {
+            return ParseArgResult::Error(format!("Invalid UTC offset: {}", arg));
         }
     }
 
@@ -188,10 +192,18 @@ fn unique(values: Vec<Zone>) -> Vec<Zone> {
     result
 }
 
+// The local time zone: by name so that DST is applied to each epoch, or the current offset if the name is unknown
+fn local_zone() -> Zone {
+    match date::local_timezone_name() {
+        Some(name) => Zone::Tzname(name),
+        None => Zone::Offset(date::get_utc_offset_sec()),
+    }
+}
+
 fn make_default_settings() -> Settings {
     let now = date::current_date_info();
     Settings {
-        timezones: vec![Zone::Offset(now.offset_sec)],
+        timezones: vec![local_zone()],
         epochs: vec![now],
         dates: vec![],
         time_mode: TimeMode::Seconds,

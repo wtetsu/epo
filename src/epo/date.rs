@@ -94,15 +94,15 @@ pub fn parse_datestr_with_offset(datestr: &str, parse_settings: &ParseSettings) 
                 offset_sec: 0,
             });
         }
-        return Err(DateParseError::NoMatch);
+        // Not an ISO 8601 date; it may still be RFC 2822 with the "Z" zone (below)
     }
 
-    let formats = match datestr.len() {
+    let formats: &[String] = match datestr.len() {
         15 | 16 => &parse_settings.date_formats_10,
         21 | 22 => &parse_settings.date_formats_16,
         24 | 25 => &parse_settings.date_formats_19,
         28 | 29 => &parse_settings.date_formats_23,
-        _ => return Err(DateParseError::NoMatch),
+        _ => &[],
     };
 
     for format in formats {
@@ -129,7 +129,7 @@ pub fn parse_datestr_with_offset(datestr: &str, parse_settings: &ParseSettings) 
     if let Ok(zdt) = rfc2822::parse(datestr) {
         return Ok(EpochInfo {
             epoch_sec: zdt.timestamp().as_second(),
-            offset_sec: 0,
+            offset_sec: zdt.offset().seconds(),
         });
     }
 
@@ -184,6 +184,12 @@ pub fn get_utc_offset_sec() -> i32 {
     START_DATE_TIME.offset().seconds()
 }
 
+// The IANA name of the local time zone, if it is known and in the bundled database
+pub fn local_timezone_name() -> Option<String> {
+    let name = START_DATE_TIME.time_zone().iana_name()?;
+    is_timezone_name(name).then(|| name.to_string())
+}
+
 fn to_date_value(time: &ZonedDateTime) -> EpochInfo {
     EpochInfo {
         epoch_sec: time.timestamp().as_second(),
@@ -208,37 +214,43 @@ pub fn to_offset_str(offset_sec: i32) -> String {
     format!("{}{:02}{:02}", sign, hour, min)
 }
 
-fn parse_5letters_offset_str(offset_str: &str) -> Result<i32, String> {
-    if !(offset_str.starts_with('+') || offset_str.starts_with('-')) {
+// Splits "+..." / "-..." into the sign and the digits after it. The digits must be ASCII digits only
+fn split_offset_sign(offset_str: &str) -> Result<(i32, &str), String> {
+    let (sign, digits) = if let Some(digits) = offset_str.strip_prefix('+') {
+        (1, digits)
+    } else if let Some(digits) = offset_str.strip_prefix('-') {
+        (-1, digits)
+    } else {
+        return Err("Invalid offset".to_string());
+    };
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
         return Err("Invalid offset".to_string());
     }
-    let sign = if offset_str.starts_with('+') { 1 } else { -1 };
-
-    if let Ok(h) = offset_str[1..3].parse::<i32>() {
-        if let Ok(m) = offset_str[3..5].parse::<i32>() {
-            let offset_sec = h * 3600 + m * 60;
-            if offset_sec < 24 * 3600 {
-                return Ok(offset_sec * sign);
-            }
-        }
-    }
-    Err("Invalid offset".to_string())
+    Ok((sign, digits))
 }
 
-fn parse_hours_offset_str(offset_str: &str) -> Result<i32, String> {
-    if !(offset_str.starts_with('+') || offset_str.starts_with('-')) {
+// +hhmm / -hhmm
+fn parse_5letters_offset_str(offset_str: &str) -> Result<i32, String> {
+    let (sign, digits) = split_offset_sign(offset_str)?;
+    let h: i32 = digits[0..2].parse().map_err(|_| "Invalid offset".to_string())?;
+    let m: i32 = digits[2..4].parse().map_err(|_| "Invalid offset".to_string())?;
+    if h >= 24 || m >= 60 {
         return Err("Invalid offset".to_string());
     }
+    Ok((h * 3600 + m * 60) * sign)
+}
 
-    let sign = if offset_str.starts_with('+') { 1 } else { -1 };
-
-    if let Ok(offset_hour) = offset_str[1..].parse::<i32>() {
-        if offset_hour < 24 {
-            return Ok(offset_hour * 3600 * sign);
-        }
+// +h / -hh
+fn parse_hours_offset_str(offset_str: &str) -> Result<i32, String> {
+    let (sign, digits) = split_offset_sign(offset_str)?;
+    if digits.len() > 2 {
+        return Err("Invalid offset".to_string());
     }
-
-    Err("Invalid offset".to_string())
+    let h: i32 = digits.parse().map_err(|_| "Invalid offset".to_string())?;
+    if h >= 24 {
+        return Err("Invalid offset".to_string());
+    }
+    Ok(h * 3600 * sign)
 }
 
 #[cfg(test)]
@@ -264,6 +276,19 @@ mod tests {
         assert_date(0, 0, parse_datestr_with_offset("1970/01/01T00:00:00+0000", &s).unwrap());
         assert_date(32400, 0, parse_datestr_with_offset("1970/01/01T09:00:00+0000", &s).unwrap());
         assert_date(0, 32400, parse_datestr_with_offset("1970/01/01T09:00:00+0900", &s).unwrap());
+    }
+
+    #[test]
+    fn test_parse_rfc2822() {
+        let s = get_parse_settings();
+        let utc = parse_datestr_with_offset("Wed, 15 Jun 2022 03:30:45 Z", &s).unwrap();
+        assert_eq!(1655263845, utc.epoch_sec);
+        assert_eq!(0, utc.offset_sec);
+        for d in ["Wed, 15 Jun 2022 12:30:45 +0900", "15 Jun 2022 12:30:45 +0900"] {
+            let info = parse_datestr_with_offset(d, &s).unwrap();
+            assert_eq!(1655263845, info.epoch_sec, "{}", d);
+            assert_eq!(32400, info.offset_sec, "{}", d);
+        }
     }
 
     #[test]
@@ -387,6 +412,15 @@ mod tests {
         assert!(parse_offset_str("-00xx").is_err());
         assert!(parse_offset_str("+xx00").is_err());
         assert!(parse_offset_str("-xx00").is_err());
+        assert!(parse_offset_str("+0060").is_err());
+        assert!(parse_offset_str("+0099").is_err());
+        assert!(parse_offset_str("--100").is_err());
+        assert!(parse_offset_str("+-100").is_err());
+        assert!(parse_offset_str("+00-5").is_err());
+        assert!(parse_offset_str("+あa").is_err());
+        assert!(parse_offset_str("+1あ").is_err());
+        assert!(parse_offset_str("+009").is_err());
+        assert!(parse_offset_str("-00009").is_err());
     }
 
     #[test]

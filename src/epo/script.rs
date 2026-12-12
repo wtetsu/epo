@@ -74,6 +74,9 @@ fn to_epoch_values(obj: &JsObject, context: &mut Context) -> Result<Vec<i64>, St
 }
 
 fn rational_to_epoch(f: f64) -> Result<i64, String> {
+    if f.is_nan() {
+        return Err("epoch value is NaN".to_string());
+    }
     let i = f as i64;
     if (MIN_EPOCH..=MAX_EPOCH).contains(&i) {
         return Ok(i);
@@ -164,5 +167,9 @@ mod tests {
         let err = eval("1647165000000").unwrap_err();
         assert!(err.contains("try 1647165000000/1000"), "{}", err);
         assert!(!eval("1e20").unwrap_err().contains("milliseconds"));
+
+        assert!(eval("NaN").is_err());
+        assert!(eval("0/0").is_err());
+        assert!(eval("[0,NaN]").is_err());
     }
 }

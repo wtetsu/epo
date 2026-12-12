@@ -10,9 +10,10 @@ pub fn usage(epoch: i64) -> String {
     let epoch2 = epoch + 86400 * 2;
     format!(
         "{version}
-Usage: epo [options...]
-  -p Print as plain text.
-  -h Display help.
+Usage: epo [options...] [epochs, dates, time zones...]
+  -p            Print as plain text.
+  -h, --help    Display help.
+  --version     Display the version.
 
 Examples:
   # Basics: Specify epochs
@@ -34,6 +35,10 @@ Examples:
   epo 1970-01-01 greenwich
   epo 2022-06-15T12:30:45 los_angeles new_york
   epo 2022-04-01 2022-05-01T12:30 2022-06-15T12:30:45 tokyo hawaii gmt
+
+  # Specify dates with a UTC offset
+  epo 2022-06-15T12:30:45Z 2022-06-15T12:30:45+09:00 2022-06-15T12:30:45-0500
+  epo \"Wed, 15 Jun 2022 12:30:45 +0900\"
   "
     )
 }
