@@ -36,3 +36,18 @@ jobs:
         run: cargo clippy --all-targets -- -A clippy::needless_return -D warnings
       - name: cargo test
         run: cargo test --release --all-features
+
+  msrv:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the minimum supported Rust version
+        run: |
+          MSRV=$(grep -m1 '^rust-version' Cargo.toml | cut -d '"' -f 2)
+          rustup toolchain install "$MSRV" --profile minimal --no-self-update
+          rustup default "$MSRV"
+      - name: Build with the minimum supported Rust version
+        run: cargo build --all-targets --locked

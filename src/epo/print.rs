@@ -1,6 +1,6 @@
 use super::date;
 use super::types::Zone;
-use std::io::{stdout, BufWriter, Write};
+use std::io::{BufWriter, Write, stdout};
 
 pub fn to_string_rows_from_epochs(epoch_infos: &Vec<date::EpochInfo>, timezones: &Vec<Zone>) -> (Vec<String>, Vec<Vec<String>>) {
     let mut headers: Vec<String> = vec!["Epoch".to_string()];

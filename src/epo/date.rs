@@ -2,7 +2,7 @@ use jiff::civil::{Date, DateTime};
 use jiff::fmt::{rfc2822, strtime};
 use jiff::tz::{self, Offset, TimeZone};
 use jiff::{Timestamp, ZonedDateTime};
-use once_cell::sync::Lazy;
+use std::sync::LazyLock;
 
 pub struct EpochInfo {
     pub epoch_sec: i64,
@@ -170,7 +170,7 @@ fn parse_datestr(datestr: &str, format: &str) -> Result<DateInfo, String> {
     Err("Parse error".to_string())
 }
 
-static START_DATE_TIME: Lazy<ZonedDateTime> = Lazy::new(ZonedDateTime::now);
+static START_DATE_TIME: LazyLock<ZonedDateTime> = LazyLock::new(ZonedDateTime::now);
 
 pub fn current_epoch() -> i64 {
     START_DATE_TIME.timestamp().as_second()

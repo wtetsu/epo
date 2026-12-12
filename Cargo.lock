@@ -137,7 +137,6 @@ version = "1.0.1"
 dependencies = [
  "boa_engine",
  "jiff",
- "once_cell",
 ]
 
 [[package]]

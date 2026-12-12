@@ -1,5 +1,5 @@
 use jiff::tz;
-use once_cell::sync::Lazy;
+use std::sync::LazyLock;
 
 struct Name {
     full_name: String,
@@ -8,7 +8,7 @@ struct Name {
 }
 
 // All IANA time zone names in the bundled time zone database
-static NAMES: Lazy<Vec<Name>> = Lazy::new(|| tz::db().available().map(|name| new_name(name.as_str())).collect());
+static NAMES: LazyLock<Vec<Name>> = LazyLock::new(|| tz::db().available().map(|name| new_name(name.as_str())).collect());
 
 pub fn search(search_name: &str) -> Vec<String> {
     let lower_search_name = search_name.to_ascii_lowercase();
