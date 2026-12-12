@@ -1,4 +1,4 @@
-use chrono::{DateTime, FixedOffset, Local, NaiveDate, NaiveDateTime, TimeZone, Utc};
+use chrono::{DateTime, FixedOffset, Local, NaiveDate, NaiveDateTime, NaiveTime, TimeZone};
 use chrono_tz::Tz;
 use once_cell::sync::Lazy;
 
@@ -28,14 +28,17 @@ pub fn to_datestr_from_ndt(dt: NaiveDateTime) -> String {
 }
 
 pub fn to_datestr(epoch_sec: i64, offset_sec: i32) -> String {
-    let dt = Utc.timestamp(epoch_sec, 0).with_timezone(&FixedOffset::east(offset_sec));
+    let offset = FixedOffset::east_opt(offset_sec).expect("offset out of range");
+    let dt = DateTime::from_timestamp(epoch_sec, 0)
+        .expect("epoch out of range")
+        .with_timezone(&offset);
 
     dt.format(DEFAULT_DATE_FORMAT_WITH_TZ).to_string()
 }
 
 pub fn to_datestr_with_tz(epoch_sec: i64, timezone: &str) -> String {
     let tz: Tz = timezone.parse().unwrap();
-    let dt = tz.timestamp(epoch_sec, 0);
+    let dt = tz.timestamp_opt(epoch_sec, 0).unwrap();
     dt.format(DEFAULT_DATE_FORMAT_WITH_TZ).to_string()
 }
 
@@ -43,7 +46,7 @@ pub fn parse_datestr_with_offset(datestr: &str, parse_settings: &ParseSettings) 
     if datestr.ends_with('Z') {
         if let Ok(epoch_info) = parse_naive_datestr(&datestr[0..datestr.len() - 1], parse_settings) {
             return Ok(EpochInfo {
-                epoch_sec: epoch_info.date_time.timestamp(),
+                epoch_sec: epoch_info.date_time.and_utc().timestamp(),
                 offset_sec: 0,
                 datestr: epoch_info.datestr,
             });
@@ -100,7 +103,7 @@ pub fn parse_naive_datestr(datestr: &str, parse_settings: &ParseSettings) -> Res
 fn parse_datestr(datestr: &str, format: &str) -> Result<DateInfo, String> {
     if datestr.len() <= 10 {
         if let Ok(date) = NaiveDate::parse_from_str(datestr, format) {
-            let date_time = date.and_hms(0, 0, 0);
+            let date_time = date.and_time(NaiveTime::MIN);
             return Ok(DateInfo {
                 date_time,
                 datestr: datestr.to_string(),
@@ -131,12 +134,12 @@ pub fn current_date_info() -> EpochInfo {
 }
 
 pub fn get_utc_offset_sec() -> i32 {
-    (&START_DATE_TIME).date().offset().local_minus_utc()
+    START_DATE_TIME.offset().local_minus_utc()
 }
 
 fn to_date_value(time: DateTime<Local>) -> EpochInfo {
     let epoch_sec = time.timestamp();
-    let offset_sec = time.date().offset().local_minus_utc();
+    let offset_sec = time.offset().local_minus_utc();
     let datestr = to_datestr(epoch_sec, offset_sec / 3600);
 
     EpochInfo {
@@ -279,8 +282,9 @@ mod tests {
     }
     #[test]
     fn test_to_date_value() {
-        let dt: Result<DateTime<Local>, _> = Local.datetime_from_str("2023/12/07 22:45:56", "%Y/%m/%d %H:%M:%S");
-        assert!(to_date_value(dt.unwrap()).datestr.ends_with("+0000"));
+        let ndt = NaiveDateTime::parse_from_str("2023/12/07 22:45:56", "%Y/%m/%d %H:%M:%S").unwrap();
+        let dt = Local.from_local_datetime(&ndt).unwrap();
+        assert!(to_date_value(dt).datestr.ends_with("+0000"));
     }
 
     fn assert_date(epoch_sec: i64, offset: i32, date_value: EpochInfo) {

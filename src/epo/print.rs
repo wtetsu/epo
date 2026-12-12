@@ -44,7 +44,8 @@ pub fn to_string_rows_from_dates(date_infos: &Vec<date::DateInfo>, timezones: &V
         for t in timezones {
             match t {
                 Zone::Offset(offset_sec) => {
-                    let dt = FixedOffset::east(*offset_sec).from_local_datetime(&date.date_time).unwrap();
+                    let offset = FixedOffset::east_opt(*offset_sec).expect("offset out of range");
+                    let dt = offset.from_local_datetime(&date.date_time).unwrap();
                     row.push(dt.timestamp().to_string());
                 }
                 Zone::Tzname(tzname) => {
