@@ -20,9 +20,9 @@ jobs:
             use_cross: true
             artifact_name: epo
             asset_name: epo_linux_${GITHUB_REF##*/}
-          - os: ubuntu-latest
-            target: x86_64-pc-windows-gnu
-            use_cross: true
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            use_cross: false
             artifact_name: epo.exe
             asset_name: epo_windows_${GITHUB_REF##*/}
           - os: macos-latest
@@ -44,6 +44,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Install Rust toolchain
+        shell: bash
         env:
           BUILD_TARGET: ${{ matrix.target }}
         run: |
@@ -53,17 +54,23 @@ jobs:
         if: matrix.use_cross
         run: cargo install cross --locked --version 0.2.5
       - name: Build
+        shell: bash
         env:
           BUILD_TOOL: ${{ matrix.use_cross && 'cross' || 'cargo' }}
           BUILD_TARGET: ${{ matrix.target }}
         run: $BUILD_TOOL build --release --target "$BUILD_TARGET" --all-features --verbose
 
       - name: Packaging
+        shell: bash
         run: |
           mkdir ${{ matrix.asset_name }}
           cp target/${{ matrix.target }}/release/${{ matrix.artifact_name }} ${{ matrix.asset_name }}
           cp README.md LICENSE  ${{ matrix.asset_name }}
-          zip -r ${{ matrix.asset_name }}.zip ./${{ matrix.asset_name }}
+          if command -v zip > /dev/null; then
+            zip -r ${{ matrix.asset_name }}.zip ./${{ matrix.asset_name }}
+          else
+            7z a -tzip ${{ matrix.asset_name }}.zip ./${{ matrix.asset_name }}
+          fi
       - name: Upload artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
