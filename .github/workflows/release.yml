@@ -5,25 +5,29 @@ on:
     tags:
       - "v*.*.*"
   workflow_dispatch:
-    tags:
-      - "v*.*.*"
+
+permissions:
+  contents: read
 
 jobs:
   build:
-    name: Release
+    name: Build
     strategy:
       matrix:
         include:
           - os: ubuntu-latest
             target: x86_64-unknown-linux-musl
+            use_cross: true
             artifact_name: epo
             asset_name: epo_linux_${GITHUB_REF##*/}
           - os: ubuntu-latest
             target: x86_64-pc-windows-gnu
+            use_cross: true
             artifact_name: epo.exe
             asset_name: epo_windows_${GITHUB_REF##*/}
           - os: macos-latest
             target: x86_64-apple-darwin
+            use_cross: false
             artifact_name: epo
             asset_name: epo_macos_amd_${GITHUB_REF##*/}
 
@@ -31,37 +35,57 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
-      - name: Installs Rust toolchain
-        uses: actions-rs/toolchain@v1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          toolchain: stable
-          override: true
+          persist-credentials: false
+      - name: Install Rust toolchain
+        env:
+          BUILD_TARGET: ${{ matrix.target }}
+        run: |
+          rustup toolchain install stable --profile minimal --target "$BUILD_TARGET" --no-self-update
+          rustup default stable
+      - name: Install cross
+        if: matrix.use_cross
+        run: cargo install cross --locked --version 0.2.5
       - name: Build
-        uses: actions-rs/cargo@v1
-        with:
-          use-cross: true
-          command: build
-          args: --release --target ${{ matrix.target }} --all-features --verbose
-
-      # - name: Upload binaries
-      #   uses: svenstaro/upload-release-action@v2
-      #   with:
-      #     repo_token: ${{ secrets.GITHUB_TOKEN }}
-      #     file: target/${{ matrix.target }}/release/${{ matrix.artifact_name }}
-      #     asset_name: ${{ matrix.asset_name }}
-      #     tag: ${{ github.ref }}
-      #     overwrite: true
+        env:
+          BUILD_TOOL: ${{ matrix.use_cross && 'cross' || 'cargo' }}
+          BUILD_TARGET: ${{ matrix.target }}
+        run: $BUILD_TOOL build --release --target "$BUILD_TARGET" --all-features --verbose
 
       - name: Packaging
-        env:
-          DIR:
         run: |
           mkdir ${{ matrix.asset_name }}
           cp target/${{ matrix.target }}/release/${{ matrix.artifact_name }} ${{ matrix.asset_name }}
           cp README.md LICENSE  ${{ matrix.asset_name }}
           zip -r ${{ matrix.asset_name }}.zip ./${{ matrix.asset_name }}
-      - name: Upload
-        uses: softprops/action-gh-release@v1
+      - name: Upload artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          files: epo_*.zip
+          name: ${{ matrix.target }}
+          path: epo_*.zip
+          if-no-files-found: error
+
+  release:
+    name: Release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release upload "$TAG" dist/epo_*.zip --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$TAG" dist/epo_*.zip --repo "$GITHUB_REPOSITORY" --title "$TAG" --verify-tag
+          fi
